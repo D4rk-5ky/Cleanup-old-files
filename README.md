@@ -26,6 +26,18 @@ Recommended before real use:
 - Make sure you understand what folder the script deletes files from
 - Make backups of important data
 
+> ⚠️ AI-assisted / vibe-coded experimental software. Use at your own risk.
+
+## Disclaimer
+
+This project is AI-assisted / vibe-coded software created as a hobby project. It has not been professionally audited and may contain bugs, unsafe behavior, data-loss issues, security problems, or incorrect assumptions.
+
+You are responsible for reviewing the code, testing it in a safe environment, making backups, and understanding what it does before using it on real data. The author is not responsible for damage, data loss, broken systems, security issues, or other problems caused by using this software.
+
+## Data Loss Warning
+
+This application can perform destructive operations, including deleting files, and backup data. keep a separate working backup.
+
 ---
 
 ## Features
