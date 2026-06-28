@@ -26,7 +26,7 @@ Recommended before real use:
 - Make sure you understand what folder the script deletes files from
 - Make backups of important data
 
-> ⚠️ AI-assisted / vibe-coded experimental software. Use at your own risk.
+⚠️ AI-assisted / vibe-coded experimental software. Use at your own risk.
 
 ## Disclaimer
 
