@@ -1,0 +1,33 @@
+# Runtime files written by the script
+cleanup-error-*.log
+*.log
+*.lock
+
+# Local settings and credentials
+.env
+.env.*
+*.key
+*.pem
+
+# Python
+__pycache__/
+*.py[co]
+.venv/
+venv/
+.pytest_cache/
+
+# Editors, backups and temporary files
+.idea/
+.vscode/
+*.swp
+*~
+*.bak
+*.tmp
+
+# Build output and release archives
+build/
+dist/
+*.zip
+
+# Temporary files of the tests and the virtual machine
+.work/

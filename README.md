@@ -48,9 +48,12 @@ This application can perform destructive operations, including deleting files, a
 - Can clean based on mount used size
 - Can clean based on folder size
 - Can use multiple limits at the same time
+- Deletes only inside the chosen folder, never elsewhere
+- Handles file and folder names in any language or encoding
+- Understands that btrfs and ZFS release deleted space with a delay
 - Cleans when **any configured limit** is exceeded
 - Stops after a configured maximum number of deleted files
-- Uses a lock file to avoid multiple copies running at once
+- Uses lock keys: the same job never runs twice at once, while different jobs can run side by side
 - Intended for cron or systemd timer usage
 - Requires only Python 3 and the standard library
 
@@ -63,14 +66,17 @@ The script separates:
 1. **What triggers cleanup**
 2. **Where files are deleted from**
 
-If `--folder` is supplied, files are deleted only from that folder.
+`--folder` is always required, and it is the **only** place files are deleted from, including its subfolders. `--mount` is only measured.
 
-If `--folder` is not supplied, files are deleted from `--mount`.
+- The oldest file is always deleted first, no matter which subfolder it is in.
+- Symbolic links are not followed, counted or deleted.
+- With a mount limit, `--folder` must be on the same filesystem as `--mount`. Otherwise deleting could never help, so the script stops before deleting anything. Subfolders on another filesystem are then left alone too.
+- `/` and an empty path are refused as `--folder`.
 
 Example:
 
 ```bash
-/usr/bin/python3 delete_oldest_files_cleanup.py \
+/usr/bin/python3 /usr/local/sbin/delete_oldest_files_cleanup.py \
   --mount /storage \
   --max-mount-usage 90 \
   --max-mount-size 500G \
@@ -113,6 +119,16 @@ It then checks the limits again and repeats until:
 - No deletable files are found
 - An error occurs
 
+### btrfs, ZFS and snapshots
+
+btrfs and ZFS report deleted space as free only after a delay. When enough files are deleted, the script waits up to 60 seconds for the space to appear before it decides whether more must go.
+
+If the space does not come back, something still holds it: usually a **snapshot**, sometimes a hard link or a program with the file open. The script then stops with exit code `1` instead of deleting more files for nothing. Remove old snapshots or shorten their retention to free the space.
+
+Do not keep snapshots inside `--folder`. Read-only snapshots cannot be deleted from, and they are counted as part of the folder size.
+
+On ZFS every dataset is its own filesystem, so `--mount` must be the dataset that holds `--folder`. `--max-mount-size` then looks at the size of that dataset without its snapshots, so the pool itself can still be full.
+
 ---
 
 ## Important Behavior
@@ -144,7 +160,7 @@ If `oldest-file.mp4` has the oldest modification time, it will be deleted first,
 ## Requirements
 
 - Python 3
-- Linux or Unix-like system
+- Linux
 - Permission to read the folder tree
 - Permission to delete files from the cleanup folder
 
@@ -154,17 +170,17 @@ No external Python packages are required.
 
 ## Installation
 
-Save the script somewhere sensible, for example:
+The script in this repository is named `DeleteOldFiles-MountOrDir.py`. Install it, executable, under the command name used in the rest of this README:
 
 ```bash
-sudo nano /usr/local/sbin/delete_oldest_files_cleanup.py
+sudo install -m 755 DeleteOldFiles-MountOrDir.py /usr/local/sbin/delete_oldest_files_cleanup.py
 ```
 
-Make it executable:
+---
 
-```bash
-sudo chmod +x /usr/local/sbin/delete_oldest_files_cleanup.py
-```
+## Configuration
+
+There is no configuration file. Every setting is a command-line option, listed below.
 
 ---
 
@@ -180,12 +196,15 @@ delete_oldest_files_cleanup.py [options]
 
 | Option | Description |
 |---|---|
-| `--mount` | Mount point/filesystem to check, for example `/storage` |
+| `--folder` | **Required.** Folder to delete the oldest files from, including its subfolders |
+| `--mount` | Mount point/filesystem to measure, for example `/storage`. Must hold `--folder` |
 | `--max-mount-usage` | Maximum allowed mount usage percentage, for example `90` |
 | `--max-mount-size` | Maximum allowed used size on the mount/filesystem, for example `500G` |
-| `--folder` | Folder to scan for oldest files and optionally check size |
 | `--max-folder-size` | Maximum allowed folder size, for example `500G` |
-| `--max-cycles` | Maximum number of files to delete in one run |
+| `--max-cycles` | **Required.** Maximum number of files to delete in one run, `1` or higher |
+| `--lock-key` | Name of the lock, see [Lock Keys](#lock-keys). Default: a key made from `--folder` |
+| `--version` | Show the script version and exit |
+| `-h`, `--help` | Show the built-in help and exit |
 
 At least one cleanup limit is required:
 
@@ -197,38 +216,28 @@ At least one cleanup limit is required:
 
 ## Example: Clean by Mount Usage Percentage
 
-Delete oldest files under `/storage` until `/storage` is at or below `90%` usage.
+Delete the oldest files under `/storage/cctv` until `/storage` is at or below `90%` usage.
 
 ```bash
 /usr/bin/python3 /usr/local/sbin/delete_oldest_files_cleanup.py \
   --mount /storage \
   --max-mount-usage 90 \
+  --folder /storage/cctv \
   --max-cycles 1000
-```
-
-Because no `--folder` is supplied, files are deleted from:
-
-```text
-/storage
 ```
 
 ---
 
 ## Example: Clean by Mount Used Size
 
-Delete oldest files under `/storage` until the filesystem containing `/storage` has used at most `500G`.
+Delete the oldest files under `/storage/cctv` until the filesystem `/storage` has at most `500G` used.
 
 ```bash
 /usr/bin/python3 /usr/local/sbin/delete_oldest_files_cleanup.py \
   --mount /storage \
   --max-mount-size 500G \
+  --folder /storage/cctv \
   --max-cycles 1000
-```
-
-Because no `--folder` is supplied, files are deleted from:
-
-```text
-/storage
 ```
 
 ---
@@ -285,6 +294,8 @@ Delete oldest files under `/storage/cctv` when **any** configured limit is excee
 - `/storage` is above `90%`
 - `/storage` has more than `500G` used
 - `/storage/cctv` is larger than `500G`
+
+Cleanup continues until **all** configured limits are met.
 
 ```bash
 /usr/bin/python3 /usr/local/sbin/delete_oldest_files_cleanup.py \
@@ -357,17 +368,25 @@ This sends normal output to `/dev/null`, but still lets errors go to cron mail:
 
 ---
 
-## Lock File
+## Lock Keys
 
-The script uses this lock file:
+Runs with the same lock key cannot run at the same time. If the key is in use, the new run deletes nothing, reports `Another instance is already running` and exits with code `1`.
 
-```text
-/tmp/CleanUpLockFile-CCTV.lock
+Without `--lock-key`, the key is made from `--folder`. The same folder is therefore never cleaned twice at once, and jobs for different folders never block each other.
+
+Choose your own key to make jobs share a lock, or to keep them apart:
+
+```bash
+/usr/bin/python3 /usr/local/sbin/delete_oldest_files_cleanup.py \
+  --folder /storage/cctv \
+  --max-folder-size 500G \
+  --max-cycles 100 \
+  --lock-key cctv
 ```
 
-This prevents multiple cleanup jobs from running at the same time.
+A key can be in any language, up to 200 bytes, without `/` or control characters. Avoid different keys for the same folder: both runs would then delete at once.
 
-If the lock file already exists, the script exits normally.
+The lock file is `/tmp/cleanup-old-files-KEY.lock`. It is removed when the script finishes, fails, is stopped with Ctrl+C or receives SIGTERM or SIGHUP. After `kill -9` or a power cut the file can remain, but the lock itself is released by the system, so the next run works normally.
 
 ---
 
@@ -377,7 +396,7 @@ The script creates temporary logs while running.
 
 On normal successful completion, the temporary log is removed.
 
-On errors, a log file is saved next to the script, for example:
+On errors, a log file is saved next to the script. Not when another instance is running; that is only reported as an error message. Example:
 
 ```text
 cleanup-error-2026-05-19_08-30-00.log
@@ -390,7 +409,7 @@ cleanup-error-2026-05-19_08-30-00.log
 | Exit Code | Meaning |
 |---|---|
 | `0` | Finished normally |
-| `1` | Error occurred |
+| `1` | Error occurred, or another instance is running with the same lock key |
 | `2` | Invalid arguments/configuration from `argparse` |
 
 ---
@@ -410,26 +429,48 @@ Do **not** run this script against folders containing important files unless you
 
 ---
 
+## Tests
+
+### Simulated tests
+
+```bash
+python3 -m unittest discover -s tests
+```
+
+These need only Python: no virtual machine, root, containers, extra packages or network. They take about 15 seconds.
+
+The real script runs against small files in `tests/.work/`, while a simulator imitates ext4, XFS, btrfs and ZFS, including late release of space, snapshots, subvolumes and datasets. A guard stops the test if the script tries to change anything outside its test folder, start a program or use the network. The folder is removed afterwards.
+
+### Virtual machine tests
+
+Optional and separate. They repeat the important cases on real filesystems in a KVM virtual machine:
+
+```bash
+tests/vm/vm.sh run     # about 6 minutes
+tests/vm/vm.sh clean   # delete the image and results
+```
+
+See [tests/vm/README.md](tests/vm/README.md).
+
+---
+
 ## License
 
 Simplified BSD License, unless otherwise specified by the original author.
 
 ---
 
-## Disclaimer
+## ⚠️ Disclaimer / Liability
 
-This script is provided as-is.
+**Use this script at your own risk.**
 
-You are fully responsible for how you use it.
+The author takes **no responsibility or liability** for any data loss, service disruption, misconfiguration, service outage, missed backups, credential exposure, or other damage that may occur from using this script. That includes deleted files, lost recordings, wrong paths, bad cron jobs and misconfigured mount points.
 
-The author and contributors are not responsible for:
+Before running it in production, you **must**:
 
-- Deleted files
-- Lost recordings
-- Broken systems
-- Wrong paths
-- Bad cron jobs
-- Misconfigured mount points
-- Any other damage or data loss
+- Read the entire source code.
+- Understand exactly what it does (and what it does _not_ do).
+- Review and adapt it to your own environment.
+- Test it carefully in a non-production setup.
 
-Use at your own risk.
+By using this script, **you accept full responsibility** for its effects.
