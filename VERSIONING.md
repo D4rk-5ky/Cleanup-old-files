@@ -3,6 +3,25 @@
 Versions use `MAJOR.MINOR.PATCH` and go up by 0.0.1 per release (`0.0.99` is followed by `0.1.0`).
 Versions 1.05 and 1.06 used an older two-part format. Entries for them are based on the Git history; nothing earlier is recorded there.
 
+## 1.0.10 - 2026-12-31
+
+The cleanup script works exactly as in 1.0.9. This release changes the virtual machine tests.
+
+Added:
+
+- `tests/vm/vm.sh run --reuse`: this chat keeps a prepared virtual machine, and each run starts from a clean copy of it. Without the option nothing changes.
+- `tests/vm/vm.sh delete`: deletes the virtual machines this chat kept.
+- `tests/test_vm_script.py`: simulated tests of `vm.sh`.
+
+Changed:
+
+- `vm.sh clean` refuses while a virtual machine from this project is running or being prepared, and when another chat keeps one there. It used to delete the disks of a running virtual machine.
+
+Fixed:
+
+- Ctrl+C or a stop request did not stop the virtual machine: it ran on until its tests were finished. It now stops at once, also when the script is killed.
+- When two runs ended at the same time, one could read the other's result.
+
 ## 1.0.9 - 2026-12-31
 
 The cleanup script works exactly as in 1.0.8. This release changes the tests.

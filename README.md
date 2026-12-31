@@ -437,7 +437,7 @@ Do **not** run this script against folders containing important files unless you
 python3 -m unittest discover -s tests
 ```
 
-These need only Python: no virtual machine, root, containers, extra packages or network. They take about 15 seconds.
+These need only Python: no virtual machine, root, containers, extra packages or network. They take about 20 seconds.
 
 The real script runs against small files in `tests/.work/`, while a simulator imitates ext4, XFS, btrfs and ZFS, including late release of space, snapshots, subvolumes and datasets. A guard stops the test if the script tries to change anything outside its test folder, start a program or use the network. The folder is removed afterwards.
 
@@ -446,8 +446,10 @@ The real script runs against small files in `tests/.work/`, while a simulator im
 Optional and separate. They repeat the important cases on real filesystems in a KVM virtual machine:
 
 ```bash
-tests/vm/vm.sh run     # about 6 minutes
-tests/vm/vm.sh clean   # delete the image and results
+tests/vm/vm.sh run           # about 7 minutes, in a new virtual machine
+tests/vm/vm.sh run --reuse   # keep a prepared one, to start faster next time
+tests/vm/vm.sh delete        # delete what --reuse kept
+tests/vm/vm.sh clean         # delete the image, packages and results too
 ```
 
 See [tests/vm/README.md](tests/vm/README.md).

@@ -16,13 +16,25 @@ done
 cd /work/project
 export DEBIAN_FRONTEND=noninteractive PYTHONDONTWRITEBYTECODE=1
 
-printf '== Preparing the VM\n'
-dpkg --install /work/debs/*.deb >/tmp/install.log 2>&1 \
-    || { cat /tmp/install.log; exit 1; }
+# Everything that does not depend on the project's own files. Done once per VM: a VM that
+# is kept for reuse already has it, and gets only new project files.
+prepare() {
+    printf '== Preparing the VM\n'
+    dpkg --install /work/debs/*.deb >/tmp/install.log 2>&1 \
+        || { cat /tmp/install.log; exit 1; }
+    for locale in da_DK.UTF-8 da_DK.ISO-8859-1 ja_JP.EUC-JP; do
+        localedef -i "${locale%%.*}" -f "${locale#*.}" "$locale" || (($? == 1))
+    done
+}
+[[ -e /work/prepared ]] || prepare
+if [[ "${SANDBOX_MODE:-run}" == prepare ]]; then
+    cd /
+    rm -rf /work/project /work/debs
+    touch /work/prepared
+    sync
+    exit 0
+fi
 modprobe zfs
-for locale in da_DK.UTF-8 da_DK.ISO-8859-1 ja_JP.EUC-JP; do
-    localedef -i "${locale%%.*}" -f "${locale#*.}" "$locale" || (($? == 1))
-done
 
 printf 'Kernel %s, %s\n' "$(uname -r)" "$(python3 --version)"
 printf 'btrfs %s, %s\n' "$(btrfs --version | head -n 1)" "$(zfs version | tail -n 1)"

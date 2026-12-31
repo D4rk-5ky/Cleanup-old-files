@@ -10,7 +10,8 @@ Describes the current version. For history, see `VERSIONING.md`.
 | `tests/test_cleanup.py` | Simulated tests of the script. Need only Python. |
 | `tests/simulator.py` | Simulated filesystems, and the guard that keeps tests in their own folder. |
 | `tests/test_simulator.py` | Tests of the guard. |
-| `tests/vm/vm.sh` | Optional: starts all tests in a virtual machine. |
+| `tests/test_vm_script.py` | Simulated tests of `tests/vm/vm.sh`. |
+| `tests/vm/vm.sh` | Optional: starts all tests in a virtual machine, new or kept by the same chat. |
 | `tests/vm/guest.sh` | Runs the tests inside the virtual machine. |
 | `tests/vm/test_filesystems.py` | Tests on real ext4, XFS, btrfs and ZFS, only in the virtual machine. |
 | `tests/vm/README.md` | What the virtual machine tests create, cover and do not cover. |
@@ -128,6 +129,23 @@ Runs as its own process: loads the real script, replaces its view of the system 
 
 - `GuardTests`: `run_code()` runs one action in the simulator. `test_actions_outside_the_work_folder_are_blocked` and `test_normal_work_inside_the_folder_is_allowed`.
 
+### `tests/test_vm_script.py`
+
+Runs the real `vm.sh` with stand-ins for QEMU, `bwrap` and the download programs. Skipped without `bash` and util-linux.
+
+- `wait_until`: polls a condition with a time limit.
+- `VmScriptTests`: `setUp()` copies `vm.sh` to a small project with stand-in programs; `start()`, `vm()` and `start_waiting()` run it as a chosen chat; `started` and `machines` show what was started and what is left.
+- `test_run_without_reuse_is_always_new_and_leaves_nothing`: the normal run keeps nothing.
+- `test_a_chat_reuses_its_own_prepared_machine`: prepared once, then used without being changed.
+- `test_chats_never_use_or_delete_each_others_machines`: two chats have separate machines; `delete` and `clean` respect that.
+- `test_reuse_needs_a_known_chat`: no reuse without a valid chat name.
+- `test_a_machine_prepared_differently_is_replaced`: a changed `guest.sh` prepares a new one.
+- `test_clean_refuses_while_a_machine_is_running`: for every chat, with and without `--reuse`.
+- `test_clean_refuses_a_folder_without_an_owner`: unknown owner means hands off.
+- `test_stopping_the_script_stops_only_its_own_machine_at_once`: Ctrl+C, SIGTERM and SIGHUP, while another chat's machine keeps running.
+- `test_after_a_forced_kill_only_the_same_chat_can_delete_the_rest`: the machine stops, and its folder is protected.
+- `test_failures_are_reported_and_a_failed_preparation_is_not_kept`: failed tests and failed preparation.
+
 ## Virtual machine tests
 
 ### `tests/vm/vm.sh`
@@ -135,15 +153,25 @@ Runs as its own process: loads the real script, replaces its view of the system 
 - `usage`: help text.
 - `fail`: prints an error and stops.
 - `need`: stops if a program is missing. Nothing is installed.
-- `make_state`: creates `.work/vm/` with a marker file, and sends temporary files there; refuses a folder it did not create.
+- `make_state`: creates `.work/vm/` with a marker file, takes the shared lock, and sends temporary files there; refuses a folder it did not create.
+- `lock_state`: locks the marker file: shared for runs, exclusive for `clean`. The virtual machine inherits the lock, so it lasts as long as the machine.
+- `list_vms`: lists the folders of active, kept and left-over virtual machines.
+- `is_ours`: tells whether this chat made a virtual machine, from its `owner` file. No file means no.
+- `remove_vm`: deletes one virtual machine of this chat, unless a run is using it.
+- `new_run`: makes the folder of one run, with its `owner` file, locked.
+- `end_run`: stops this script's own virtual machine by the process it started, and deletes its folder. Also runs after an error, Ctrl+C or a stop request.
 - `fetch_image`: downloads the Ubuntu image and checks signature and checksum.
 - `fetch_packages`: downloads signed packages with a private `apt` folder, never the system's.
-- `run_vm`: creates temporary disks, copies the project in, runs QEMU without a network card and with limited file access, saves the results and deletes the virtual machine. Success requires a normal shutdown and an explicit exit code 0 from the guest.
-- `clean`: deletes `.work/vm/`, only if the marker shows this script made it.
+- `boot`: creates temporary disks, copies the project in, and runs QEMU without a network card and with limited file access. Success requires a normal shutdown and an explicit exit code 0 from the guest.
+- `prepare_kept`: finds this chat's prepared virtual machine, or makes it, with a signature of everything it was made from.
+- `run_vm`: one complete run: checks, downloads, an optional kept virtual machine, the tests and the result.
+- `delete_kept`: deletes this chat's virtual machines that are not in use.
+- `clean`: deletes `.work/vm/`, only if the marker shows this script made it, nothing is running, and no other chat keeps a virtual machine there.
 
 ### `tests/vm/guest.sh`
 
 - `refuse`: stops unless all checks prove this is the project's virtual machine.
+- `prepare`: installs packages and locales. Skipped in a kept virtual machine, which already has them.
 - `run`: runs one group of tests and remembers failures.
 
 ### `tests/vm/test_filesystems.py`

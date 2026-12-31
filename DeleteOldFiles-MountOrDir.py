@@ -27,7 +27,7 @@ from datetime import datetime
 from pathlib import Path
 
 
-VERSION = "1.0.9"
+VERSION = "1.0.10"
 LOCK_DIR = Path("/tmp")
 
 # How long to wait for the filesystem to report deleted space as free.
